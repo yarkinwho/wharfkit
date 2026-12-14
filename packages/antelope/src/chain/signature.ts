@@ -3,6 +3,7 @@ import {ABIEncoder} from '../serializer/encoder'
 import {ABISerializableObject} from '../serializer/serializable'
 
 import {Base58} from '../base58'
+import * as mldsa87 from '../crypto/mldsa87'
 import {isInstanceOf} from '../utils'
 
 import {recover} from '../crypto/recover'
@@ -13,6 +14,7 @@ import {Bytes, BytesType, Checksum256, Checksum256Type, KeyType, PublicKey} from
 export type SignatureType =
     | Signature
     | string
+    | {type: string; data: BytesType}
     | {type: string; r: Uint8Array; s: Uint8Array; recid: number}
 
 export class Signature implements ABISerializableObject {
@@ -28,10 +30,16 @@ export class Signature implements ABISerializableObject {
         if (isInstanceOf(value, Signature)) {
             return value
         }
-        if (typeof value === 'object' && value.r && value.s) {
+        if (typeof value === 'object' && 'data' in value) {
+            return new Signature(KeyType.from(value.type), Bytes.from(value.data))
+        }
+        if (typeof value === 'object' && 'r' in value && value.r && value.s) {
             const data = new Uint8Array(1 + 32 + 32)
             let recid = value.recid
             const type = KeyType.from(value.type)
+            if (type === KeyType.MLDSA87) {
+                throw new Error('ML-DSA-87 signatures require public key and signature bytes')
+            }
             if (value.type === KeyType.K1 || value.type === KeyType.R1) {
                 recid += 31
             }
@@ -50,7 +58,10 @@ export class Signature implements ABISerializableObject {
             }
             const type = KeyType.from(parts[1])
             const size = type === KeyType.K1 || type === KeyType.R1 ? 65 : undefined
-            const data = Base58.decodeRipemd160Check(parts[2], size, type)
+            const data =
+                type === KeyType.MLDSA87
+                    ? mldsa87.decode(parts[2], mldsa87.signatureDataSize)
+                    : Base58.decodeRipemd160Check(parts[2], size, type)
             return new Signature(type, data)
         } else {
             throw new Error('Invalid signature string')
@@ -60,6 +71,9 @@ export class Signature implements ABISerializableObject {
     /** @internal */
     static fromABI(decoder: ABIDecoder) {
         const type = KeyType.from(decoder.readByte())
+        if (type === KeyType.MLDSA87) {
+            return new Signature(type, new Bytes(decoder.readArray(mldsa87.signatureDataSize)))
+        }
         if (type === KeyType.WA) {
             const startPos = decoder.getPosition()
             decoder.advance(65) // compact_signature
@@ -75,6 +89,9 @@ export class Signature implements ABISerializableObject {
 
     /** @internal */
     constructor(type: KeyType, data: Bytes) {
+        if (type === KeyType.MLDSA87 && data.length !== mldsa87.signatureDataSize) {
+            throw new Error('Invalid ML-DSA-87 signature length')
+        }
         this.type = type
         this.data = data
     }
@@ -87,7 +104,10 @@ export class Signature implements ABISerializableObject {
     /** Recover public key from given message digest. */
     recoverDigest(digest: Checksum256Type) {
         digest = Checksum256.from(digest)
-        const compressed = recover(this.data.array, digest.array, this.type)
+        const compressed =
+            this.type === KeyType.MLDSA87
+                ? mldsa87.recover(this.data.array, digest.array)
+                : recover(this.data.array, digest.array, this.type)
         return PublicKey.from({compressed, type: this.type})
     }
 
@@ -99,6 +119,12 @@ export class Signature implements ABISerializableObject {
     /** Verify this signature with given message digest and public key. */
     verifyDigest(digest: Checksum256Type, publicKey: PublicKey) {
         digest = Checksum256.from(digest)
+        if (this.type === KeyType.MLDSA87 || publicKey.type === KeyType.MLDSA87) {
+            return (
+                this.type === publicKey.type &&
+                mldsa87.verify(this.data.array, digest.array, publicKey.data.array)
+            )
+        }
         return verify(this.data.array, digest.array, publicKey.getCompressedKeyBytes(), this.type)
     }
 
@@ -109,11 +135,17 @@ export class Signature implements ABISerializableObject {
 
     /** Base58check encoded string representation of this signature (`SIG_<type>_<data>`). */
     toString() {
+        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.signatureDataSize) {
+            throw new Error('Invalid ML-DSA-87 signature length')
+        }
         return `SIG_${this.type}_${Base58.encodeRipemd160Check(this.data, this.type)}`
     }
 
     /** @internal */
     toABI(encoder: ABIEncoder) {
+        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.signatureDataSize) {
+            throw new Error('Invalid ML-DSA-87 signature length')
+        }
         encoder.writeByte(KeyType.indexFor(this.type))
         encoder.writeArray(this.data.array)
     }

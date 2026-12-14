@@ -1,8 +1,9 @@
-/** Supported Antelope/EOSIO curve types. */
+/** Supported Antelope/EOSIO key types. */
 export enum KeyType {
     K1 = 'K1',
     R1 = 'R1',
     WA = 'WA',
+    MLDSA87 = 'MLDSA87',
 }
 
 export namespace KeyType {
@@ -14,6 +15,8 @@ export namespace KeyType {
                 return 1
             case KeyType.WA:
                 return 2
+            case KeyType.MLDSA87:
+                return 3
             default:
                 throw new Error(`Unknown curve type: ${value}`)
         }
@@ -32,6 +35,8 @@ export namespace KeyType {
                 return KeyType.R1
             case 2:
                 return KeyType.WA
+            case 3:
+                return KeyType.MLDSA87
             default:
                 throw new Error('Unknown curve type')
         }

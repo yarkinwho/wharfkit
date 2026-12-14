@@ -3,6 +3,7 @@ import {ABIEncoder} from '../serializer/encoder'
 import {ABISerializableObject} from '../serializer/serializable'
 
 import {Base58} from '../base58'
+import * as mldsa87 from '../crypto/mldsa87'
 import {isInstanceOf} from '../utils'
 
 import {Bytes, KeyType} from '../'
@@ -14,7 +15,7 @@ export class PublicKey implements ABISerializableObject {
 
     /** Type, e.g. `K1` */
     type: KeyType
-    /** Compressed public key point. */
+    /** Encoded public key data; a compressed point for K1/R1. */
     data: Bytes
 
     /** Create PublicKey object from representing types. */
@@ -35,7 +36,10 @@ export class PublicKey implements ABISerializableObject {
             }
             const type = KeyType.from(parts[1])
             const size = type === KeyType.K1 || type === KeyType.R1 ? 33 : undefined
-            const data = Base58.decodeRipemd160Check(parts[2], size, type)
+            const data =
+                type === KeyType.MLDSA87
+                    ? mldsa87.decode(parts[2], mldsa87.publicKeySize)
+                    : Base58.decodeRipemd160Check(parts[2], size, type)
             return new PublicKey(type, data)
         } else if (value.startsWith('EOS') || value.length >= 50) {
             // Legacy EOS key; leading zero bytes shorten the encoding, e.g. the null key
@@ -50,6 +54,9 @@ export class PublicKey implements ABISerializableObject {
     /** @internal */
     static fromABI(decoder: ABIDecoder) {
         const type = KeyType.from(decoder.readByte())
+        if (type === KeyType.MLDSA87) {
+            return new PublicKey(type, new Bytes(decoder.readArray(mldsa87.publicKeySize)))
+        }
         if (type == KeyType.WA) {
             const startPos = decoder.getPosition()
             decoder.advance(33) // key_data
@@ -65,12 +72,15 @@ export class PublicKey implements ABISerializableObject {
 
     /** @internal */
     constructor(type: KeyType, data: Bytes) {
+        if (type === KeyType.MLDSA87 && data.length !== mldsa87.publicKeySize) {
+            throw new Error('Invalid ML-DSA-87 public key length')
+        }
         this.type = type
         this.data = data
     }
 
     /**
-     * Returns the core 33-byte compressed public key data as a Uint8Array.
+     * Returns public key bytes, including the core 33-byte point for WebAuthn.
      * This is suitable for cryptographic operations like verification.
      */
     getCompressedKeyBytes(): Uint8Array {
@@ -109,11 +119,17 @@ export class PublicKey implements ABISerializableObject {
 
     /** Return key in modern Antelope/EOSIO format (`PUB_<type>_<base58data>`) */
     toString() {
+        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.publicKeySize) {
+            throw new Error('Invalid ML-DSA-87 public key length')
+        }
         return `PUB_${this.type}_${Base58.encodeRipemd160Check(this.data, this.type)}`
     }
 
     /** @internal */
     toABI(encoder: ABIEncoder) {
+        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.publicKeySize) {
+            throw new Error('Invalid ML-DSA-87 public key length')
+        }
         encoder.writeByte(KeyType.indexFor(this.type))
         encoder.writeArray(this.data.array)
     }

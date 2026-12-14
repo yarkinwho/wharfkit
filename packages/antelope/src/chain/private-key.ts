@@ -1,5 +1,6 @@
 import {Base58} from '../base58'
 import {isInstanceOf} from '../utils'
+import * as mldsa87 from '../crypto/mldsa87'
 
 import {getPublic} from '../crypto/get-public'
 import {sharedSecret} from '../crypto/shared-secret'
@@ -39,11 +40,15 @@ export class PrivateKey {
     static fromString(string: string, ignoreChecksumError = false) {
         try {
             const {type, data} = decodeKey(string)
-            if (this.isAllZero(data)) {
+            if (type !== KeyType.MLDSA87 && this.isAllZero(data)) {
                 throw new Error('Invalid private key: All-zero private key is not allowed')
             }
             return new this(type, data)
         } catch (error: any) {
+            if (typeof string === 'string' && string.startsWith('PVT_MLDSA87_')) {
+                // Base58 errors can contain decoded private data; do not retain their context.
+                throw new Error('Invalid ML-DSA-87 private key')
+            }
             error.message = `Invalid private key (${error.message})`
             if (
                 ignoreChecksumError &&
@@ -71,6 +76,9 @@ export class PrivateKey {
      */
     static generate(type: KeyType | string) {
         const keyType = KeyType.from(type)
+        if (keyType === KeyType.MLDSA87) {
+            return new PrivateKey(keyType, new Bytes(mldsa87.generate()))
+        }
         const maxRetries = 3
         let attempts = 0
         let data: Bytes
@@ -90,22 +98,31 @@ export class PrivateKey {
         if ((type === KeyType.K1 || type === KeyType.R1) && data.length !== 32) {
             throw new Error('Invalid private key length')
         }
+        if (type === KeyType.MLDSA87 && data.length !== mldsa87.seedSize) {
+            throw new Error('Invalid ML-DSA-87 private key length')
+        }
         this.type = type
         this.data = data
     }
 
     /**
      * Sign message digest using this key.
-     * @throws If the key type isn't R1 or K1.
+     * @throws If the key type does not support signing.
      */
     signDigest(digest: Checksum256Type) {
         digest = Checksum256.from(digest)
+        if (this.type === KeyType.MLDSA87) {
+            return Signature.from({
+                type: this.type,
+                data: mldsa87.sign(this.data.array, digest.array),
+            })
+        }
         return Signature.from(sign(this.data.array, digest.array, this.type))
     }
 
     /**
      * Sign message using this key.
-     * @throws If the key type isn't R1 or K1.
+     * @throws If the key type does not support signing.
      */
     signMessage(message: BytesType) {
         return this.signDigest(Checksum256.hash(message))
@@ -117,6 +134,9 @@ export class PrivateKey {
      * @throws If the key type isn't R1 or K1.
      */
     sharedSecret(publicKey: PublicKey, options?: {legacy?: boolean}) {
+        if (this.type === KeyType.MLDSA87 || publicKey.type === KeyType.MLDSA87) {
+            throw new Error('ML-DSA-87 does not support shared secrets')
+        }
         const shared = sharedSecret(
             this.data.array,
             publicKey.data.array,
@@ -128,10 +148,13 @@ export class PrivateKey {
 
     /**
      * Get the corresponding public key.
-     * @throws If the key type isn't R1 or K1.
+     * @throws If the key type does not support public key derivation.
      */
     toPublic() {
-        const compressed = getPublic(this.data.array, this.type)
+        const compressed =
+            this.type === KeyType.MLDSA87
+                ? mldsa87.getPublic(this.data.array)
+                : getPublic(this.data.array, this.type)
         return PublicKey.from({compressed, type: this.type})
     }
 
@@ -154,6 +177,9 @@ export class PrivateKey {
      * Return the key in Antelope/EOSIO PVT_<type>_<base58check> format.
      */
     toString() {
+        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.seedSize) {
+            throw new Error('Invalid ML-DSA-87 private key length')
+        }
         return `PVT_${this.type}_${Base58.encodeRipemd160Check(this.data, this.type)}`
     }
 
@@ -175,6 +201,9 @@ function decodeKey(value: string) {
             throw new Error('Invalid PVT format')
         }
         const type = KeyType.from(parts[1])
+        if (type === KeyType.MLDSA87) {
+            return {type, data: mldsa87.decode(parts[2], mldsa87.seedSize)}
+        }
         let size: number | undefined
         switch (type) {
             case KeyType.K1:
