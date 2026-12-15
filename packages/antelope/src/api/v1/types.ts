@@ -725,6 +725,51 @@ export class GetProducerScheduleResponse extends Struct {
     @Struct.field(ProducerSchedule, {optional: true}) declare proposed: ProducerSchedule
 }
 
+@Struct.type('finalizer_authority')
+export class FinalizerAuthority extends Struct {
+    @Struct.field('string') declare description: string
+    @Struct.field(UInt64) declare weight: UInt64
+    // Finalizer keys include BLS keys, which are not transaction public keys.
+    @Struct.field('string') declare public_key: string
+}
+
+@Struct.type('finalizer_policy')
+export class FinalizerPolicy extends Struct {
+    @Struct.field(UInt32) declare generation: UInt32
+    @Struct.field(UInt64) declare threshold: UInt64
+    @Struct.field(FinalizerAuthority, {array: true}) declare finalizers: FinalizerAuthority[]
+}
+
+@Struct.type('proposed_finalizer_policy')
+export class ProposedFinalizerPolicy extends Struct {
+    @Struct.field(UInt32) declare block_num: UInt32
+    @Struct.field(FinalizerPolicy) declare policy: FinalizerPolicy
+}
+
+@Struct.type('finalizer_vote_info')
+export class FinalizerVoteInfo extends Struct {
+    @Struct.field('string') declare description: string
+    @Struct.field('string') declare public_key: string
+    @Struct.field('bool') declare is_vote_strong: boolean
+    @Struct.field(UInt32) declare finalizer_policy_generation: UInt32
+    @Struct.field(BlockId) declare voted_for_block_id: BlockId
+    @Struct.field(UInt32) declare voted_for_block_num: UInt32
+    @Struct.field(TimePoint) declare voted_for_block_timestamp: TimePoint
+}
+
+@Struct.type('get_finalizer_info_response')
+export class GetFinalizerInfoResponse extends Struct {
+    @Struct.field(FinalizerPolicy, {optional: true}) active_finalizer_policy?: FinalizerPolicy
+    @Struct.field(FinalizerPolicy, {optional: true}) pending_finalizer_policy?: FinalizerPolicy
+    @Struct.field(FinalizerVoteInfo, {array: true}) declare last_tracked_votes: FinalizerVoteInfo[]
+    @Struct.field(BlockId, {optional: true}) block_id?: BlockId
+    @Struct.field(UInt32, {optional: true}) block_num?: UInt32
+    @Struct.field(Checksum256, {optional: true}) finality_digest?: Checksum256
+    @Struct.field(UInt32, {optional: true}) pending_finalizer_policy_block_num?: UInt32
+    @Struct.field(ProposedFinalizerPolicy, {array: true, optional: true})
+    proposed_finalizer_policies?: ProposedFinalizerPolicy[]
+}
+
 @Struct.type('protocol_feature')
 export class ProtocolFeature extends Struct {
     @Struct.field('checksum256') declare feature_digest: Checksum256

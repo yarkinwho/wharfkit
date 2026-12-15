@@ -31,6 +31,7 @@ import {
     GetCodeResponse,
     GetCurrencyStatsItemResponse,
     GetCurrencyStatsResponse,
+    GetFinalizerInfoResponse,
     GetInfoResponse,
     GetProducerScheduleResponse,
     GetProtocolFeaturesParams,
@@ -183,6 +184,14 @@ export class ChainAPI {
         return this.client.call({
             path: '/v1/chain/get_producer_schedule',
             responseType: GetProducerScheduleResponse,
+        })
+    }
+
+    async get_finalizer_info(blockId?: Checksum256Type) {
+        return this.client.call({
+            path: '/v1/chain/get_finalizer_info',
+            params: blockId === undefined ? {} : {block_id: Checksum256.from(blockId)},
+            responseType: GetFinalizerInfoResponse,
         })
     }
 
