@@ -23,6 +23,14 @@ suite('Falcon-1024 private key wallet', function () {
     testPrivateKeyWallet(() => PrivateKey.generate('FALCON1024'))
 })
 
+for (const type of ['MLDSA65', 'FALCON512']) {
+    suite(`${type} private key wallet`, function () {
+        this.slow(1000)
+        this.timeout(30000)
+        testPrivateKeyWallet(() => PrivateKey.generate(type))
+    })
+}
+
 function testPrivateKeyWallet(makeKey: () => PrivateKey) {
     test('constructs from text and typed keys', function () {
         const key = makeKey()

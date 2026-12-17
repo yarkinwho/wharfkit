@@ -1,7 +1,6 @@
 import {Base58} from '../base58'
 import {isInstanceOf} from '../utils'
-import * as falcon1024 from '../crypto/falcon1024'
-import * as mldsa87 from '../crypto/mldsa87'
+import * as pq from '../crypto/pq'
 
 import {getPublic} from '../crypto/get-public'
 import {sharedSecret} from '../crypto/shared-secret'
@@ -41,17 +40,14 @@ export class PrivateKey {
     static fromString(string: string, ignoreChecksumError = false) {
         try {
             const {type, data} = decodeKey(string)
-            if (type !== KeyType.MLDSA87 && this.isAllZero(data)) {
+            if (!pq.schemeFor(type) && this.isAllZero(data)) {
                 throw new Error('Invalid private key: All-zero private key is not allowed')
             }
             return new this(type, data)
         } catch (error: any) {
-            if (typeof string === 'string' && string.startsWith('PVT_MLDSA87_')) {
-                // Base58 errors can contain decoded private data; do not retain their context.
-                throw new Error('Invalid ML-DSA-87 private key')
-            }
-            if (typeof string === 'string' && string.startsWith('PVT_FALCON1024_')) {
-                throw new Error('Invalid Falcon-1024 private key')
+            if (typeof string === 'string' && /^PVT_(MLDSA|FALCON)/.test(string)) {
+                // PQ decoders clear private data and never allow checksum recovery.
+                throw error
             }
             error.message = `Invalid private key (${error.message})`
             if (
@@ -80,11 +76,9 @@ export class PrivateKey {
      */
     static generate(type: KeyType | string) {
         const keyType = KeyType.from(type)
-        if (keyType === KeyType.MLDSA87) {
-            return new PrivateKey(keyType, new Bytes(mldsa87.generate()))
-        }
-        if (keyType === KeyType.FALCON1024) {
-            return new PrivateKey(keyType, new Bytes(falcon1024.generate()))
+        const scheme = pq.schemeFor(keyType)
+        if (scheme) {
+            return new PrivateKey(keyType, new Bytes(pq.generate(scheme)))
         }
         const maxRetries = 3
         let attempts = 0
@@ -105,11 +99,9 @@ export class PrivateKey {
         if ((type === KeyType.K1 || type === KeyType.R1) && data.length !== 32) {
             throw new Error('Invalid private key length')
         }
-        if (type === KeyType.MLDSA87 && data.length !== mldsa87.seedSize) {
-            throw new Error('Invalid ML-DSA-87 private key length')
-        }
-        if (type === KeyType.FALCON1024) {
-            validateFalconKey(data)
+        const scheme = pq.schemeFor(type)
+        if (scheme) {
+            pq.validatePrivateKey(scheme, data.array)
         }
         this.type = type
         this.data = data
@@ -121,16 +113,11 @@ export class PrivateKey {
      */
     signDigest(digest: Checksum256Type) {
         digest = Checksum256.from(digest)
-        if (this.type === KeyType.MLDSA87) {
+        const scheme = pq.schemeFor(this.type)
+        if (scheme) {
             return Signature.from({
                 type: this.type,
-                data: mldsa87.sign(this.data.array, digest.array),
-            })
-        }
-        if (this.type === KeyType.FALCON1024) {
-            return Signature.from({
-                type: this.type,
-                data: falcon1024.sign(this.data.array, digest.array),
+                data: pq.sign(scheme, this.data.array, digest.array),
             })
         }
         return Signature.from(sign(this.data.array, digest.array, this.type))
@@ -150,11 +137,8 @@ export class PrivateKey {
      * @throws If the key type isn't R1 or K1.
      */
     sharedSecret(publicKey: PublicKey, options?: {legacy?: boolean}) {
-        if (this.type === KeyType.MLDSA87 || publicKey.type === KeyType.MLDSA87) {
-            throw new Error('ML-DSA-87 does not support shared secrets')
-        }
-        if (this.type === KeyType.FALCON1024 || publicKey.type === KeyType.FALCON1024) {
-            throw new Error('Falcon-1024 does not support shared secrets')
+        if (pq.schemeFor(this.type) || pq.schemeFor(publicKey.type)) {
+            throw new Error('PQ signatures do not support shared secrets')
         }
         const shared = sharedSecret(
             this.data.array,
@@ -170,14 +154,10 @@ export class PrivateKey {
      * @throws If the key type does not support public key derivation.
      */
     toPublic() {
-        let compressed: Uint8Array
-        if (this.type === KeyType.MLDSA87) {
-            compressed = mldsa87.getPublic(this.data.array)
-        } else if (this.type === KeyType.FALCON1024) {
-            compressed = falcon1024.getPublic(this.data.array)
-        } else {
-            compressed = getPublic(this.data.array, this.type)
-        }
+        const scheme = pq.schemeFor(this.type)
+        const compressed = scheme
+            ? pq.getPublic(scheme, this.data.array)
+            : getPublic(this.data.array, this.type)
         return PublicKey.from({compressed, type: this.type})
     }
 
@@ -200,23 +180,15 @@ export class PrivateKey {
      * Return the key in Antelope/EOSIO PVT_<type>_<base58check> format.
      */
     toString() {
-        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.seedSize) {
-            throw new Error('Invalid ML-DSA-87 private key length')
-        }
-        if (this.type === KeyType.FALCON1024) {
-            validateFalconKey(this.data)
+        const scheme = pq.schemeFor(this.type)
+        if (scheme) {
+            pq.validatePrivateKey(scheme, this.data.array)
         }
         return `PVT_${this.type}_${Base58.encodeRipemd160Check(this.data, this.type)}`
     }
 
     toJSON() {
         return this.toString()
-    }
-}
-
-function validateFalconKey(data: Bytes) {
-    if (data.length !== falcon1024.privateKeySize || data.array[0] !== 0x5a) {
-        throw new Error('Invalid Falcon-1024 private key')
     }
 }
 
@@ -233,11 +205,9 @@ function decodeKey(value: string) {
             throw new Error('Invalid PVT format')
         }
         const type = KeyType.from(parts[1])
-        if (type === KeyType.MLDSA87) {
-            return {type, data: mldsa87.decode(parts[2], mldsa87.seedSize)}
-        }
-        if (type === KeyType.FALCON1024) {
-            return {type, data: new Bytes(falcon1024.decodePrivateKey(value))}
+        const scheme = pq.schemeFor(type)
+        if (scheme) {
+            return {type, data: pq.decodePrivateKey(type, scheme, parts[2])}
         }
         let size: number | undefined
         switch (type) {

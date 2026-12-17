@@ -5,45 +5,35 @@ export enum KeyType {
     WA = 'WA',
     MLDSA87 = 'MLDSA87',
     FALCON1024 = 'FALCON1024',
+    MLDSA65 = 'MLDSA65',
+    FALCON512 = 'FALCON512',
 }
+
+// The index is the variant tag in the ABI.
+const keyTypes = [
+    KeyType.K1,
+    KeyType.R1,
+    KeyType.WA,
+    KeyType.MLDSA87,
+    KeyType.FALCON1024,
+    KeyType.MLDSA65,
+    KeyType.FALCON512,
+]
 
 export namespace KeyType {
     export function indexFor(value: KeyType) {
-        switch (value) {
-            case KeyType.K1:
-                return 0
-            case KeyType.R1:
-                return 1
-            case KeyType.WA:
-                return 2
-            case KeyType.MLDSA87:
-                return 3
-            case KeyType.FALCON1024:
-                return 4
-            default:
-                throw new Error(`Unknown curve type: ${value}`)
+        const index = keyTypes.indexOf(value)
+        if (index < 0) {
+            throw new Error(`Unknown curve type: ${value}`)
         }
+        return index
     }
-    export function from(value: number | string) {
-        let index: number
-        if (typeof value !== 'number') {
-            index = KeyType.indexFor(value as KeyType)
-        } else {
-            index = value
+
+    export function from(value: number | string): KeyType {
+        const index = typeof value === 'number' ? value : keyTypes.indexOf(value as KeyType)
+        if (!keyTypes[index]) {
+            throw new Error('Unknown curve type')
         }
-        switch (index) {
-            case 0:
-                return KeyType.K1
-            case 1:
-                return KeyType.R1
-            case 2:
-                return KeyType.WA
-            case 3:
-                return KeyType.MLDSA87
-            case 4:
-                return KeyType.FALCON1024
-            default:
-                throw new Error('Unknown curve type')
-        }
+        return keyTypes[index]
     }
 }

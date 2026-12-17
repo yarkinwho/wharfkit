@@ -3,8 +3,7 @@ import {ABIEncoder} from '../serializer/encoder'
 import {ABISerializableObject} from '../serializer/serializable'
 
 import {Base58} from '../base58'
-import * as falcon1024 from '../crypto/falcon1024'
-import * as mldsa87 from '../crypto/mldsa87'
+import * as pq from '../crypto/pq'
 import {isInstanceOf} from '../utils'
 
 import {recover} from '../crypto/recover'
@@ -38,11 +37,8 @@ export class Signature implements ABISerializableObject {
             const data = new Uint8Array(1 + 32 + 32)
             let recid = value.recid
             const type = KeyType.from(value.type)
-            if (type === KeyType.MLDSA87) {
-                throw new Error('ML-DSA-87 signatures require public key and signature bytes')
-            }
-            if (type === KeyType.FALCON1024) {
-                throw new Error('Falcon-1024 signatures require public key and signature bytes')
+            if (pq.schemeFor(type)) {
+                throw new Error('PQ signatures require public key and signature bytes')
             }
             if (value.type === KeyType.K1 || value.type === KeyType.R1) {
                 recid += 31
@@ -61,14 +57,11 @@ export class Signature implements ABISerializableObject {
                 throw new Error('Invalid signature string')
             }
             const type = KeyType.from(parts[1])
-            if (type === KeyType.FALCON1024) {
-                return new Signature(type, falcon1024.decodeSignature(value))
-            }
+            const scheme = pq.schemeFor(type)
             const size = type === KeyType.K1 || type === KeyType.R1 ? 65 : undefined
-            const data =
-                type === KeyType.MLDSA87
-                    ? mldsa87.decode(parts[2], mldsa87.signatureDataSize)
-                    : Base58.decodeRipemd160Check(parts[2], size, type)
+            const data = scheme
+                ? pq.decode(type, parts[2], scheme.publicKeySize + scheme.signatureSize)
+                : Base58.decodeRipemd160Check(parts[2], size, type)
             return new Signature(type, data)
         } else {
             throw new Error('Invalid signature string')
@@ -78,11 +71,10 @@ export class Signature implements ABISerializableObject {
     /** @internal */
     static fromABI(decoder: ABIDecoder) {
         const type = KeyType.from(decoder.readByte())
-        if (type === KeyType.MLDSA87) {
-            return new Signature(type, new Bytes(decoder.readArray(mldsa87.signatureDataSize)))
-        }
-        if (type === KeyType.FALCON1024) {
-            return new Signature(type, new Bytes(decoder.readArray(falcon1024.signatureDataSize)))
+        const scheme = pq.schemeFor(type)
+        if (scheme) {
+            const size = scheme.publicKeySize + scheme.signatureSize
+            return new Signature(type, new Bytes(decoder.readArray(size)))
         }
         if (type === KeyType.WA) {
             const startPos = decoder.getPosition()
@@ -112,14 +104,10 @@ export class Signature implements ABISerializableObject {
     /** Recover public key from given message digest. */
     recoverDigest(digest: Checksum256Type) {
         digest = Checksum256.from(digest)
-        let compressed: Uint8Array
-        if (this.type === KeyType.MLDSA87) {
-            compressed = mldsa87.recover(this.data.array, digest.array)
-        } else if (this.type === KeyType.FALCON1024) {
-            compressed = falcon1024.recover(this.data.array, digest.array)
-        } else {
-            compressed = recover(this.data.array, digest.array, this.type)
-        }
+        const scheme = pq.schemeFor(this.type)
+        const compressed = scheme
+            ? pq.recover(scheme, this.data.array, digest.array)
+            : recover(this.data.array, digest.array, this.type)
         return PublicKey.from({compressed, type: this.type})
     }
 
@@ -131,16 +119,12 @@ export class Signature implements ABISerializableObject {
     /** Verify this signature with given message digest and public key. */
     verifyDigest(digest: Checksum256Type, publicKey: PublicKey) {
         digest = Checksum256.from(digest)
-        if (this.type === KeyType.MLDSA87 || publicKey.type === KeyType.MLDSA87) {
+        const scheme = pq.schemeFor(this.type)
+        if (scheme || pq.schemeFor(publicKey.type)) {
             return (
+                !!scheme &&
                 this.type === publicKey.type &&
-                mldsa87.verify(this.data.array, digest.array, publicKey.data.array)
-            )
-        }
-        if (this.type === KeyType.FALCON1024 || publicKey.type === KeyType.FALCON1024) {
-            return (
-                this.type === publicKey.type &&
-                falcon1024.verify(this.data.array, digest.array, publicKey.data.array)
+                pq.verify(scheme, this.data.array, digest.array, publicKey.data.array)
             )
         }
         return verify(this.data.array, digest.array, publicKey.getCompressedKeyBytes(), this.type)
@@ -171,13 +155,11 @@ export class Signature implements ABISerializableObject {
 }
 
 function validateSignature(type: KeyType, data: Bytes) {
-    if (type === KeyType.MLDSA87 && data.length !== mldsa87.signatureDataSize) {
-        throw new Error('Invalid ML-DSA-87 signature length')
-    }
-    if (type === KeyType.FALCON1024) {
-        if (data.length !== falcon1024.signatureDataSize) {
-            throw new Error('Invalid Falcon-1024 signature length')
+    const scheme = pq.schemeFor(type)
+    if (scheme) {
+        if (data.length !== scheme.publicKeySize + scheme.signatureSize) {
+            throw new Error(`Invalid ${scheme.name} signature length`)
         }
-        falcon1024.validatePublicKey(data.array.subarray(0, falcon1024.publicKeySize))
+        pq.validatePublicKey(scheme, data.array.subarray(0, scheme.publicKeySize))
     }
 }

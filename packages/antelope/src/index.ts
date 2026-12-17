@@ -4,7 +4,7 @@ export * from './chain'
 // utils
 export * from './serializer'
 export * from './base58'
-export {Falcon1024} from './crypto/falcon1024'
+export {Falcon512, Falcon1024} from './crypto/falcon'
 export {isInstanceOf} from './utils'
 
 // api

@@ -37,6 +37,14 @@ describe('Falcon-1024 signing requests', function () {
     testSigningRequests(() => PrivateKey.generate('FALCON1024'))
 })
 
+for (const type of ['MLDSA65', 'FALCON512']) {
+    describe(`${type} signing requests`, function () {
+        this.slow(1000)
+        this.timeout(30000)
+        testSigningRequests(() => PrivateKey.generate(type))
+    })
+}
+
 function testSigningRequests(makeKey: () => PrivateKey) {
     it('round-trips a typed PQ authority and transaction signature callback', function () {
         const key = makeKey()

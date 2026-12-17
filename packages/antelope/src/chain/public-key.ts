@@ -3,8 +3,7 @@ import {ABIEncoder} from '../serializer/encoder'
 import {ABISerializableObject} from '../serializer/serializable'
 
 import {Base58} from '../base58'
-import * as falcon1024 from '../crypto/falcon1024'
-import * as mldsa87 from '../crypto/mldsa87'
+import * as pq from '../crypto/pq'
 import {isInstanceOf} from '../utils'
 
 import {Bytes, KeyType} from '../'
@@ -36,14 +35,11 @@ export class PublicKey implements ABISerializableObject {
                 throw new Error('Invalid public key string')
             }
             const type = KeyType.from(parts[1])
-            if (type === KeyType.FALCON1024) {
-                return new PublicKey(type, falcon1024.decodePublicBytes(value))
-            }
+            const scheme = pq.schemeFor(type)
             const size = type === KeyType.K1 || type === KeyType.R1 ? 33 : undefined
-            const data =
-                type === KeyType.MLDSA87
-                    ? mldsa87.decode(parts[2], mldsa87.publicKeySize)
-                    : Base58.decodeRipemd160Check(parts[2], size, type)
+            const data = scheme
+                ? pq.decode(type, parts[2], scheme.publicKeySize)
+                : Base58.decodeRipemd160Check(parts[2], size, type)
             return new PublicKey(type, data)
         } else if (value.startsWith('EOS') || value.length >= 50) {
             // Legacy EOS key; leading zero bytes shorten the encoding, e.g. the null key
@@ -58,11 +54,9 @@ export class PublicKey implements ABISerializableObject {
     /** @internal */
     static fromABI(decoder: ABIDecoder) {
         const type = KeyType.from(decoder.readByte())
-        if (type === KeyType.MLDSA87) {
-            return new PublicKey(type, new Bytes(decoder.readArray(mldsa87.publicKeySize)))
-        }
-        if (type === KeyType.FALCON1024) {
-            return new PublicKey(type, new Bytes(decoder.readArray(falcon1024.publicKeySize)))
+        const scheme = pq.schemeFor(type)
+        if (scheme) {
+            return new PublicKey(type, new Bytes(decoder.readArray(scheme.publicKeySize)))
         }
         if (type == KeyType.WA) {
             const startPos = decoder.getPosition()
@@ -142,11 +136,9 @@ export class PublicKey implements ABISerializableObject {
 }
 
 function validatePublicKey(type: KeyType, data: Bytes) {
-    if (type === KeyType.MLDSA87 && data.length !== mldsa87.publicKeySize) {
-        throw new Error('Invalid ML-DSA-87 public key length')
-    }
-    if (type === KeyType.FALCON1024) {
-        falcon1024.validatePublicKey(data.array)
+    const scheme = pq.schemeFor(type)
+    if (scheme) {
+        pq.validatePublicKey(scheme, data.array)
     }
 }
 
