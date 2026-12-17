@@ -28,9 +28,18 @@ const permissionLevel = {actor: 'pqtest', permission: 'active'}
 describe('ML-DSA-87 signing requests', function () {
     this.slow(1000)
     this.timeout(10000)
+    testSigningRequests(() => PrivateKey.from(privateKeyText))
+})
 
+describe('Falcon-1024 signing requests', function () {
+    this.slow(1000)
+    this.timeout(30000)
+    testSigningRequests(() => PrivateKey.generate('FALCON1024'))
+})
+
+function testSigningRequests(makeKey: () => PrivateKey) {
     it('round-trips a typed PQ authority and transaction signature callback', function () {
-        const key = PrivateKey.from(privateKeyText)
+        const key = makeKey()
         const data = UpdateAuth.from({
             account: 'pqtest',
             permission: 'pqchild',
@@ -77,7 +86,7 @@ describe('ML-DSA-87 signing requests', function () {
     })
 
     it('preserves and verifies a PQ signature on an ESR request', function () {
-        const key = PrivateKey.from(privateKeyText)
+        const key = makeKey()
         const request = SigningRequest.createSync({
             chainId,
             action: {account: 'eosio', name: 'noop', authorization: [permissionLevel], data: ''},
@@ -88,7 +97,7 @@ describe('ML-DSA-87 signing requests', function () {
             },
         })
         const restored = SigningRequest.from(request.encode(false))
-        assert.strictEqual(restored.signature!.signature.type, 'MLDSA87')
+        assert.strictEqual(restored.signature!.signature.type, key.type)
         assert.strictEqual(
             restored.signature!.signature.verifyDigest(
                 restored.getSignatureDigest(),
@@ -107,7 +116,7 @@ describe('ML-DSA-87 signing requests', function () {
     })
 
     it('rejects a forged PQ identity proof instead of trusting the embedded key', function () {
-        const key = PrivateKey.from(privateKeyText)
+        const key = makeKey()
         const request = SigningRequest.identity({
             chainId,
             scope: 'pqtest',
@@ -125,9 +134,9 @@ describe('ML-DSA-87 signing requests', function () {
         assert.strictEqual(restored.verify(authority, '2025-01-01T00:00:00'), true)
         assert.strictEqual(restored.verify(authority, '2025-01-03T00:00:00'), false)
         const forged = signature.data.array.slice()
-        forged[2592] ^= 1
-        restored.signature = Signature.from({type: 'MLDSA87', data: forged})
+        forged[key.toPublic().data.length] ^= 1
+        restored.signature = Signature.from({type: key.type, data: forged})
         assert.throws(() => restored.recover())
         assert.throws(() => restored.verify(authority, '2025-01-01T00:00:00'))
     })
-})
+}

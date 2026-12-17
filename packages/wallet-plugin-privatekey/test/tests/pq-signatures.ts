@@ -14,17 +14,26 @@ const privateKeyText = 'PVT_MLDSA87_16qJFWMMHFy3xDdLmvUeyc2S6FrWRhJP51HsvDYdz9e5
 suite('ML-DSA-87 private key wallet', function () {
     this.slow(1000)
     this.timeout(10000)
+    testPrivateKeyWallet(() => PrivateKey.from(privateKeyText))
+})
 
+suite('Falcon-1024 private key wallet', function () {
+    this.slow(1000)
+    this.timeout(30000)
+    testPrivateKeyWallet(() => PrivateKey.generate('FALCON1024'))
+})
+
+function testPrivateKeyWallet(makeKey: () => PrivateKey) {
     test('constructs from text and typed keys', function () {
-        const key = PrivateKey.from(privateKeyText)
-        for (const value of [privateKeyText, key]) {
+        const key = makeKey()
+        for (const value of [key.toString(), key]) {
             const wallet = new WalletPluginPrivateKey(value)
             assert.equal(String(wallet.metadata.publicKey), String(key.toPublic()))
         }
     })
 
-    test('signs through Session.transact after restoring the seed text', async function () {
-        const original = PrivateKey.from(privateKeyText)
+    test('signs through Session.transact after restoring the private key text', async function () {
+        const original = makeKey()
         const restored = PrivateKey.from(original.toString())
         const session = new Session(
             {chain, permissionLevel, walletPlugin: new WalletPluginPrivateKey(restored)},
@@ -51,11 +60,11 @@ suite('ML-DSA-87 private key wallet', function () {
         assert.isDefined(result.resolved)
         const signature = result.signatures[0]
         assert.instanceOf(signature, Signature)
-        assert.equal(signature.type, 'MLDSA87')
+        assert.equal(signature.type, original.type)
         assert.isTrue(signature.verifyDigest(result.resolved!.signingDigest, original.toPublic()))
         assert.isTrue(
             signature.recoverDigest(result.resolved!.signingDigest).equals(original.toPublic())
         )
         assert.isUndefined(result.response)
     })
-})
+}
