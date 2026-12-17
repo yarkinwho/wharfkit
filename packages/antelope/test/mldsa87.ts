@@ -56,7 +56,7 @@ suite('ML-DSA-87', function () {
         )
         assert.equal(KeyType.from(3), KeyType.MLDSA87)
         assert.equal(KeyType.from('MLDSA87'), KeyType.MLDSA87)
-        assert.throws(() => KeyType.from(4))
+        assert.throws(() => KeyType.from(5))
         assert.throws(() => KeyType.from('MLDSA65'))
     })
 
@@ -137,8 +137,8 @@ suite('ML-DSA-87', function () {
         assert.throws(() => {
             Serializer.decode({data: signatureBytes.array.subarray(0, -1), type: Signature})
         })
-        assert.throws(() => Serializer.decode({data: [4], type: PublicKey}))
-        assert.throws(() => Serializer.decode({data: [4], type: Signature}))
+        assert.throws(() => Serializer.decode({data: [5], type: PublicKey}))
+        assert.throws(() => Serializer.decode({data: [5], type: Signature}))
     })
 
     test('rejects incorrect public key and signature lengths', function () {

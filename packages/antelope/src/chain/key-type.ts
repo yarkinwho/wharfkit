@@ -4,6 +4,7 @@ export enum KeyType {
     R1 = 'R1',
     WA = 'WA',
     MLDSA87 = 'MLDSA87',
+    FALCON1024 = 'FALCON1024',
 }
 
 export namespace KeyType {
@@ -17,6 +18,8 @@ export namespace KeyType {
                 return 2
             case KeyType.MLDSA87:
                 return 3
+            case KeyType.FALCON1024:
+                return 4
             default:
                 throw new Error(`Unknown curve type: ${value}`)
         }
@@ -37,6 +40,8 @@ export namespace KeyType {
                 return KeyType.WA
             case 3:
                 return KeyType.MLDSA87
+            case 4:
+                return KeyType.FALCON1024
             default:
                 throw new Error('Unknown curve type')
         }

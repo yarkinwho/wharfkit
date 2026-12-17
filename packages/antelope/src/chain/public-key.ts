@@ -3,6 +3,7 @@ import {ABIEncoder} from '../serializer/encoder'
 import {ABISerializableObject} from '../serializer/serializable'
 
 import {Base58} from '../base58'
+import * as falcon1024 from '../crypto/falcon1024'
 import * as mldsa87 from '../crypto/mldsa87'
 import {isInstanceOf} from '../utils'
 
@@ -35,6 +36,9 @@ export class PublicKey implements ABISerializableObject {
                 throw new Error('Invalid public key string')
             }
             const type = KeyType.from(parts[1])
+            if (type === KeyType.FALCON1024) {
+                return new PublicKey(type, falcon1024.decodePublicBytes(value))
+            }
             const size = type === KeyType.K1 || type === KeyType.R1 ? 33 : undefined
             const data =
                 type === KeyType.MLDSA87
@@ -57,6 +61,9 @@ export class PublicKey implements ABISerializableObject {
         if (type === KeyType.MLDSA87) {
             return new PublicKey(type, new Bytes(decoder.readArray(mldsa87.publicKeySize)))
         }
+        if (type === KeyType.FALCON1024) {
+            return new PublicKey(type, new Bytes(decoder.readArray(falcon1024.publicKeySize)))
+        }
         if (type == KeyType.WA) {
             const startPos = decoder.getPosition()
             decoder.advance(33) // key_data
@@ -72,9 +79,7 @@ export class PublicKey implements ABISerializableObject {
 
     /** @internal */
     constructor(type: KeyType, data: Bytes) {
-        if (type === KeyType.MLDSA87 && data.length !== mldsa87.publicKeySize) {
-            throw new Error('Invalid ML-DSA-87 public key length')
-        }
+        validatePublicKey(type, data)
         this.type = type
         this.data = data
     }
@@ -119,17 +124,13 @@ export class PublicKey implements ABISerializableObject {
 
     /** Return key in modern Antelope/EOSIO format (`PUB_<type>_<base58data>`) */
     toString() {
-        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.publicKeySize) {
-            throw new Error('Invalid ML-DSA-87 public key length')
-        }
+        validatePublicKey(this.type, this.data)
         return `PUB_${this.type}_${Base58.encodeRipemd160Check(this.data, this.type)}`
     }
 
     /** @internal */
     toABI(encoder: ABIEncoder) {
-        if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.publicKeySize) {
-            throw new Error('Invalid ML-DSA-87 public key length')
-        }
+        validatePublicKey(this.type, this.data)
         encoder.writeByte(KeyType.indexFor(this.type))
         encoder.writeArray(this.data.array)
     }
@@ -137,6 +138,15 @@ export class PublicKey implements ABISerializableObject {
     /** @internal */
     toJSON() {
         return this.toString()
+    }
+}
+
+function validatePublicKey(type: KeyType, data: Bytes) {
+    if (type === KeyType.MLDSA87 && data.length !== mldsa87.publicKeySize) {
+        throw new Error('Invalid ML-DSA-87 public key length')
+    }
+    if (type === KeyType.FALCON1024) {
+        falcon1024.validatePublicKey(data.array)
     }
 }
 

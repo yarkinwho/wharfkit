@@ -1,5 +1,6 @@
 import {Base58} from '../base58'
 import {isInstanceOf} from '../utils'
+import * as falcon1024 from '../crypto/falcon1024'
 import * as mldsa87 from '../crypto/mldsa87'
 
 import {getPublic} from '../crypto/get-public'
@@ -49,6 +50,9 @@ export class PrivateKey {
                 // Base58 errors can contain decoded private data; do not retain their context.
                 throw new Error('Invalid ML-DSA-87 private key')
             }
+            if (typeof string === 'string' && string.startsWith('PVT_FALCON1024_')) {
+                throw new Error('Invalid Falcon-1024 private key')
+            }
             error.message = `Invalid private key (${error.message})`
             if (
                 ignoreChecksumError &&
@@ -79,6 +83,9 @@ export class PrivateKey {
         if (keyType === KeyType.MLDSA87) {
             return new PrivateKey(keyType, new Bytes(mldsa87.generate()))
         }
+        if (keyType === KeyType.FALCON1024) {
+            return new PrivateKey(keyType, new Bytes(falcon1024.generate()))
+        }
         const maxRetries = 3
         let attempts = 0
         let data: Bytes
@@ -101,6 +108,9 @@ export class PrivateKey {
         if (type === KeyType.MLDSA87 && data.length !== mldsa87.seedSize) {
             throw new Error('Invalid ML-DSA-87 private key length')
         }
+        if (type === KeyType.FALCON1024) {
+            validateFalconKey(data)
+        }
         this.type = type
         this.data = data
     }
@@ -115,6 +125,12 @@ export class PrivateKey {
             return Signature.from({
                 type: this.type,
                 data: mldsa87.sign(this.data.array, digest.array),
+            })
+        }
+        if (this.type === KeyType.FALCON1024) {
+            return Signature.from({
+                type: this.type,
+                data: falcon1024.sign(this.data.array, digest.array),
             })
         }
         return Signature.from(sign(this.data.array, digest.array, this.type))
@@ -137,6 +153,9 @@ export class PrivateKey {
         if (this.type === KeyType.MLDSA87 || publicKey.type === KeyType.MLDSA87) {
             throw new Error('ML-DSA-87 does not support shared secrets')
         }
+        if (this.type === KeyType.FALCON1024 || publicKey.type === KeyType.FALCON1024) {
+            throw new Error('Falcon-1024 does not support shared secrets')
+        }
         const shared = sharedSecret(
             this.data.array,
             publicKey.data.array,
@@ -151,10 +170,14 @@ export class PrivateKey {
      * @throws If the key type does not support public key derivation.
      */
     toPublic() {
-        const compressed =
-            this.type === KeyType.MLDSA87
-                ? mldsa87.getPublic(this.data.array)
-                : getPublic(this.data.array, this.type)
+        let compressed: Uint8Array
+        if (this.type === KeyType.MLDSA87) {
+            compressed = mldsa87.getPublic(this.data.array)
+        } else if (this.type === KeyType.FALCON1024) {
+            compressed = falcon1024.getPublic(this.data.array)
+        } else {
+            compressed = getPublic(this.data.array, this.type)
+        }
         return PublicKey.from({compressed, type: this.type})
     }
 
@@ -180,11 +203,20 @@ export class PrivateKey {
         if (this.type === KeyType.MLDSA87 && this.data.length !== mldsa87.seedSize) {
             throw new Error('Invalid ML-DSA-87 private key length')
         }
+        if (this.type === KeyType.FALCON1024) {
+            validateFalconKey(this.data)
+        }
         return `PVT_${this.type}_${Base58.encodeRipemd160Check(this.data, this.type)}`
     }
 
     toJSON() {
         return this.toString()
+    }
+}
+
+function validateFalconKey(data: Bytes) {
+    if (data.length !== falcon1024.privateKeySize || data.array[0] !== 0x5a) {
+        throw new Error('Invalid Falcon-1024 private key')
     }
 }
 
@@ -203,6 +235,9 @@ function decodeKey(value: string) {
         const type = KeyType.from(parts[1])
         if (type === KeyType.MLDSA87) {
             return {type, data: mldsa87.decode(parts[2], mldsa87.seedSize)}
+        }
+        if (type === KeyType.FALCON1024) {
+            return {type, data: new Bytes(falcon1024.decodePrivateKey(value))}
         }
         let size: number | undefined
         switch (type) {
