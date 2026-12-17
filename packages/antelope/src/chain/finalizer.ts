@@ -8,19 +8,54 @@ import {Name, NameType} from './name'
 import {PrivateKey, PrivateKeyType} from './private-key'
 import {PublicKey, PublicKeyType} from './public-key'
 
+interface FinalizerParameters {
+    format: number
+    domain: Uint8Array
+}
+
+// Policy formats are independent of the transaction public key variant tags.
 const encoder = new TextEncoder()
-const proofDomains: Partial<Record<KeyType, Uint8Array>> = {
-    [KeyType.MLDSA87]: encoder.encode('Antelope-MLDSA87-Finalizer-PoP-v1'),
-    [KeyType.FALCON1024]: encoder.encode('Antelope-Falcon1024-Finalizer-PoP-v1'),
+const parameters: Partial<Record<KeyType, FinalizerParameters>> = {
+    [KeyType.MLDSA87]: {
+        format: 1,
+        domain: encoder.encode('Antelope-MLDSA87-Finalizer-PoP-v1'),
+    },
+    [KeyType.FALCON1024]: {
+        format: 2,
+        domain: encoder.encode('Antelope-Falcon1024-Finalizer-PoP-v1'),
+    },
+    [KeyType.MLDSA65]: {
+        format: 3,
+        domain: encoder.encode('Antelope-MLDSA65-Finalizer-PoP-v1'),
+    },
+    [KeyType.FALCON512]: {
+        format: 4,
+        domain: encoder.encode('Antelope-Falcon512-Finalizer-PoP-v1'),
+    },
 }
 
 function proofParameters(type: KeyType) {
     const scheme = schemeFor(type)
-    const domain = proofDomains[type]
-    if (!scheme || !domain) {
+    const params = parameters[type]
+    if (!scheme || !params) {
         throw new Error('Finalizer proofs require a full PQ key')
     }
-    return {scheme, domain}
+    return {scheme, ...params}
+}
+
+/** Get the policy format for a nonempty list of full PQ keys from one parameter set. */
+export function getPQFinalizerFormat(publicKeys: readonly PublicKeyType[]): number {
+    if (publicKeys.length === 0) {
+        throw new Error('A policy requires at least one finalizer')
+    }
+    const type = PublicKey.from(publicKeys[0]).type
+    const {format} = proofParameters(type)
+    for (let i = 1; i < publicKeys.length; i++) {
+        if (PublicKey.from(publicKeys[i]).type !== type) {
+            throw new Error('Mixed finalizer algorithms are not supported')
+        }
+    }
+    return format
 }
 
 function proofDigest(publicKey: Bytes, chainId: Checksum256Type, account: NameType) {
