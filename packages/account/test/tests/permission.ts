@@ -5,6 +5,7 @@ import {
     Name,
     PermissionLevel,
     PermissionLevelWeight,
+    PrivateKey,
     PublicKey,
     UInt16,
     WaitWeight,
@@ -161,6 +162,18 @@ suite('Permission', function () {
                         weight: 10,
                     })
                 )
+            })
+            test('matches a stored PQ key ID when adding or removing a full key', function () {
+                const key = PrivateKey.generate('MLDSA65').toPublic()
+                const id = key.toKeyId()
+                testPermission.addKey(id)
+                assert.throws(() => testPermission.addKey(key))
+                testPermission.removeKey(key)
+                assert.isFalse(testPermission.required_auth.hasPermission(key))
+                testPermission.addKey(key)
+                assert.throws(() => testPermission.addKey(id))
+                testPermission.removeKey(id)
+                assert.lengthOf(testPermission.required_auth.keys, 1)
             })
             test('prevent duplicate', function () {
                 assert.throws(() =>

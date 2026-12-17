@@ -64,7 +64,7 @@ export class Permission extends API.v1.AccountPermission {
 
     addKey(key: PublicKeyType, weight = 1): void {
         const exists = this.required_auth.keys.find((k: KeyWeight) =>
-            PublicKey.from(key).equals(k.key)
+            PublicKey.from(key).matches(k.key)
         )
         if (exists) {
             throw new Error(
@@ -85,7 +85,7 @@ export class Permission extends API.v1.AccountPermission {
 
     removeKey(key: PublicKeyType): void {
         const index = this.required_auth.keys.findIndex((k: KeyWeight) =>
-            PublicKey.from(key).equals(k.key)
+            PublicKey.from(key).matches(k.key)
         )
         if (index === -1) {
             throw new Error(

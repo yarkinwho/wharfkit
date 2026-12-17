@@ -75,7 +75,8 @@ export class Authority extends Struct {
 
     /** Return the weight for given public key, or zero if it is not included in this authority. */
     keyWeight(publicKey: PublicKeyType): number {
-        const weight = this.keys.find(({key}) => key.equals(publicKey))
+        const candidate = PublicKey.from(publicKey)
+        const weight = this.keys.find(({key}) => key.matches(candidate))
         return weight ? weight.weight.toNumber() : 0
     }
 

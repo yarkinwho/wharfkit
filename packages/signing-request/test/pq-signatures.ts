@@ -138,13 +138,19 @@ function testSigningRequests(makeKey: () => PrivateKey) {
         const signature = key.signDigest(resolved.signingDigest)
         const proof = resolved.getIdentityProof(signature)
         const authority = Authority.from({threshold: 1, keys: [{key: key.toPublic(), weight: 1}]})
+        const byId = Authority.from({
+            threshold: 1,
+            keys: [{key: key.toPublic().toKeyId(), weight: 1}],
+        })
         const restored = IdentityProof.from(String(proof))
+        assert.strictEqual(restored.verify(byId, '2025-01-01T00:00:00'), true)
         assert.strictEqual(restored.verify(authority, '2025-01-01T00:00:00'), true)
         assert.strictEqual(restored.verify(authority, '2025-01-03T00:00:00'), false)
         const forged = signature.data.array.slice()
         forged[key.toPublic().data.length] ^= 1
         restored.signature = Signature.from({type: key.type, data: forged})
         assert.throws(() => restored.recover())
+        assert.throws(() => restored.verify(byId, '2025-01-01T00:00:00'))
         assert.throws(() => restored.verify(authority, '2025-01-01T00:00:00'))
     })
 }

@@ -538,7 +538,7 @@ export class SessionKeyManager {
         }
 
         const ourKeyIndex = permData.required_auth.keys.findIndex((k) =>
-            PublicKey.from(k.key).equals(publicKey)
+            PublicKey.from(k.key).matches(publicKey)
         )
 
         if (ourKeyIndex === -1) {

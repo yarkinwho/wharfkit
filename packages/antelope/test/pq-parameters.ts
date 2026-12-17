@@ -6,8 +6,8 @@ import {
     Base58,
     Bytes,
     Checksum256,
-    Falcon512,
     Falcon1024,
+    Falcon512,
     KeyType,
     PrivateKey,
     PublicKey,
@@ -76,7 +76,7 @@ for (const [type, tag, privateSize, publicSize, signatureSize] of [
             }
             assert.isTrue(signature.verifyDigest(digest, publicKey))
             assert.isTrue(signature.recoverDigest(digest).equals(publicKey))
-            const wrong = Checksum256.hash(digest)
+            const wrong = Checksum256.hash(digest.array)
             assert.isFalse(signature.verifyDigest(wrong, publicKey))
             assert.throws(() => signature.recoverDigest(wrong))
             const other = PrivateKey.generate(type).toPublic()

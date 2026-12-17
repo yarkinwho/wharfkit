@@ -6,7 +6,7 @@ import {Base58} from '../base58'
 import * as pq from '../crypto/pq'
 import {isInstanceOf} from '../utils'
 
-import {Bytes, KeyType} from '../'
+import {Bytes, Checksum256, Checksum512, KeyType} from '../'
 
 export type PublicKeyType = PublicKey | string | {type: string; compressed: Uint8Array}
 
@@ -35,6 +35,9 @@ export class PublicKey implements ABISerializableObject {
                 throw new Error('Invalid public key string')
             }
             const type = KeyType.from(parts[1])
+            if (KeyType.isKeyId(type)) {
+                return new PublicKey(type, pq.decode(type, parts[2], keyIdFormat(type).size))
+            }
             const scheme = pq.schemeFor(type)
             const size = type === KeyType.K1 || type === KeyType.R1 ? 33 : undefined
             const data = scheme
@@ -54,6 +57,9 @@ export class PublicKey implements ABISerializableObject {
     /** @internal */
     static fromABI(decoder: ABIDecoder) {
         const type = KeyType.from(decoder.readByte())
+        if (KeyType.isKeyId(type)) {
+            return new PublicKey(type, new Bytes(decoder.readArray(keyIdFormat(type).size)))
+        }
         const scheme = pq.schemeFor(type)
         if (scheme) {
             return new PublicKey(type, new Bytes(decoder.readArray(scheme.publicKeySize)))
@@ -83,7 +89,42 @@ export class PublicKey implements ABISerializableObject {
      * This is suitable for cryptographic operations like verification.
      */
     getCompressedKeyBytes(): Uint8Array {
+        if (KeyType.isKeyId(this.type)) {
+            throw new Error('A permission key ID does not contain a public key')
+        }
         return this.type === KeyType.WA ? this.data.array.slice(0, 33) : this.data.array
+    }
+
+    /** Derive the permission reference for a full PQ key, or return an existing reference. */
+    toKeyId(): PublicKey {
+        validatePublicKey(this.type, this.data)
+        if (KeyType.isKeyId(this.type)) {
+            return this
+        }
+        const scheme = pq.schemeFor(this.type)
+        if (!scheme) {
+            throw new Error('Only PQ keys have permission key IDs')
+        }
+        const {tag, hash} = keyIdFormat(scheme.keyIdType)
+        const message = Bytes.from('Antelope-KeyID-v1', 'utf8')
+            .appending([KeyType.indexFor(this.type), tag])
+            .appending(this.data)
+        return new PublicKey(scheme.keyIdType, Bytes.from([tag]).appending(hash(message)))
+    }
+
+    /** Match a permission key with its full public key in either direction. */
+    matches(other: PublicKeyType): boolean {
+        const key = PublicKey.from(other)
+        if (this.type === key.type) {
+            return this.equals(key)
+        }
+        if (pq.schemeFor(this.type)?.keyIdType === key.type) {
+            return this.toKeyId().equals(key)
+        }
+        if (pq.schemeFor(key.type)?.keyIdType === this.type) {
+            return this.equals(key.toKeyId())
+        }
+        return false
     }
 
     equals(other: PublicKeyType) {
@@ -135,7 +176,28 @@ export class PublicKey implements ABISerializableObject {
     }
 }
 
+// The hash tag is part of the encoded key ID. Each parameter set permits one hash.
+function keyIdFormat(type: KeyType) {
+    switch (type) {
+        case KeyType.MLDSA87ID:
+        case KeyType.FALCON1024ID:
+            return {tag: 1, size: 65, hash: Checksum512.hash}
+        case KeyType.MLDSA65ID:
+        case KeyType.FALCON512ID:
+            return {tag: 0, size: 33, hash: Checksum256.hash}
+        default:
+            throw new Error('Invalid permission key ID type')
+    }
+}
+
 function validatePublicKey(type: KeyType, data: Bytes) {
+    if (KeyType.isKeyId(type)) {
+        const {tag, size} = keyIdFormat(type)
+        if (data.length !== size || data.array[0] !== tag) {
+            throw new Error('Invalid permission key ID')
+        }
+        return
+    }
     const scheme = pq.schemeFor(type)
     if (scheme) {
         pq.validatePublicKey(scheme, data.array)

@@ -1,5 +1,5 @@
 import {randomBytes} from '@noble/hashes/utils.js'
-import {falcon512padded, falcon1024padded} from '@noble/post-quantum/falcon.js'
+import {falcon1024padded, falcon512padded} from '@noble/post-quantum/falcon.js'
 import {ml_dsa65, ml_dsa87} from '@noble/post-quantum/ml-dsa.js'
 
 import {Base58} from '../base58'
@@ -10,6 +10,7 @@ import {arrayEquals} from '../utils'
 /** Fixed wire sizes for one parameter set. ML-DSA private keys store only the seed. */
 export interface Scheme {
     name: string
+    keyIdType: KeyType
     algorithm: typeof ml_dsa87 | typeof falcon1024padded
     domain: Uint8Array
     privateKeySize: number
@@ -21,6 +22,7 @@ export interface Scheme {
 const encoder = new TextEncoder()
 const schemes: Partial<Record<KeyType, Scheme>> = {
     [KeyType.MLDSA87]: {
+        keyIdType: KeyType.MLDSA87ID,
         name: 'ML-DSA-87',
         algorithm: ml_dsa87,
         domain: encoder.encode('Antelope-MLDSA87-Digest-v1'),
@@ -29,6 +31,7 @@ const schemes: Partial<Record<KeyType, Scheme>> = {
         signatureSize: 4627,
     },
     [KeyType.FALCON1024]: {
+        keyIdType: KeyType.FALCON1024ID,
         name: 'Falcon-1024',
         algorithm: falcon1024padded,
         domain: encoder.encode('Antelope-Falcon1024-Digest-v1'),
@@ -38,6 +41,7 @@ const schemes: Partial<Record<KeyType, Scheme>> = {
         logN: 10,
     },
     [KeyType.MLDSA65]: {
+        keyIdType: KeyType.MLDSA65ID,
         name: 'ML-DSA-65',
         algorithm: ml_dsa65,
         domain: encoder.encode('Antelope-MLDSA65-Digest-v1'),
@@ -46,6 +50,7 @@ const schemes: Partial<Record<KeyType, Scheme>> = {
         signatureSize: 3309,
     },
     [KeyType.FALCON512]: {
+        keyIdType: KeyType.FALCON512ID,
         name: 'Falcon-512',
         algorithm: falcon512padded,
         domain: encoder.encode('Antelope-Falcon512-Digest-v1'),
@@ -158,7 +163,12 @@ export function sign(scheme: Scheme, key: Uint8Array, digest: Uint8Array) {
 }
 
 /** Verify the signature and require its embedded key to match the supplied key. */
-export function verify(scheme: Scheme, data: Uint8Array, digest: Uint8Array, publicKey: Uint8Array) {
+export function verify(
+    scheme: Scheme,
+    data: Uint8Array,
+    digest: Uint8Array,
+    publicKey: Uint8Array
+) {
     const {algorithm, domain, publicKeySize, signatureSize} = scheme
     if (data.length !== publicKeySize + signatureSize || publicKey.length !== publicKeySize) {
         return false

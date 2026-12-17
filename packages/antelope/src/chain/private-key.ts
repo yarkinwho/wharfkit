@@ -75,7 +75,7 @@ export class PrivateKey {
      * @throws If a secure random source isn't available.
      */
     static generate(type: KeyType | string) {
-        const keyType = KeyType.from(type)
+        const keyType = KeyType.signingType(type)
         const scheme = pq.schemeFor(keyType)
         if (scheme) {
             return new PrivateKey(keyType, new Bytes(pq.generate(scheme)))
@@ -96,6 +96,7 @@ export class PrivateKey {
 
     /** @internal */
     constructor(type: KeyType, data: Bytes) {
+        KeyType.signingType(type)
         if ((type === KeyType.K1 || type === KeyType.R1) && data.length !== 32) {
             throw new Error('Invalid private key length')
         }
@@ -137,7 +138,11 @@ export class PrivateKey {
      * @throws If the key type isn't R1 or K1.
      */
     sharedSecret(publicKey: PublicKey, options?: {legacy?: boolean}) {
-        if (pq.schemeFor(this.type) || pq.schemeFor(publicKey.type)) {
+        if (
+            pq.schemeFor(this.type) ||
+            pq.schemeFor(publicKey.type) ||
+            KeyType.isKeyId(publicKey.type)
+        ) {
             throw new Error('PQ signatures do not support shared secrets')
         }
         const shared = sharedSecret(
@@ -180,6 +185,7 @@ export class PrivateKey {
      * Return the key in Antelope/EOSIO PVT_<type>_<base58check> format.
      */
     toString() {
+        KeyType.signingType(this.type)
         const scheme = pq.schemeFor(this.type)
         if (scheme) {
             pq.validatePrivateKey(scheme, this.data.array)
@@ -204,7 +210,7 @@ function decodeKey(value: string) {
         if (parts.length !== 3) {
             throw new Error('Invalid PVT format')
         }
-        const type = KeyType.from(parts[1])
+        const type = KeyType.signingType(parts[1])
         const scheme = pq.schemeFor(type)
         if (scheme) {
             return {type, data: pq.decodePrivateKey(type, scheme, parts[2])}

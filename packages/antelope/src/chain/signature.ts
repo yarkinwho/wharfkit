@@ -31,12 +31,12 @@ export class Signature implements ABISerializableObject {
             return value
         }
         if (typeof value === 'object' && 'data' in value) {
-            return new Signature(KeyType.from(value.type), Bytes.from(value.data))
+            return new Signature(KeyType.signingType(value.type), Bytes.from(value.data))
         }
         if (typeof value === 'object' && 'r' in value && value.r && value.s) {
             const data = new Uint8Array(1 + 32 + 32)
             let recid = value.recid
-            const type = KeyType.from(value.type)
+            const type = KeyType.signingType(value.type)
             if (pq.schemeFor(type)) {
                 throw new Error('PQ signatures require public key and signature bytes')
             }
@@ -56,7 +56,7 @@ export class Signature implements ABISerializableObject {
             if (parts.length !== 3) {
                 throw new Error('Invalid signature string')
             }
-            const type = KeyType.from(parts[1])
+            const type = KeyType.signingType(parts[1])
             const scheme = pq.schemeFor(type)
             const size = type === KeyType.K1 || type === KeyType.R1 ? 65 : undefined
             const data = scheme
@@ -70,7 +70,7 @@ export class Signature implements ABISerializableObject {
 
     /** @internal */
     static fromABI(decoder: ABIDecoder) {
-        const type = KeyType.from(decoder.readByte())
+        const type = KeyType.signingType(decoder.readByte())
         const scheme = pq.schemeFor(type)
         if (scheme) {
             const size = scheme.publicKeySize + scheme.signatureSize
@@ -118,6 +118,9 @@ export class Signature implements ABISerializableObject {
 
     /** Verify this signature with given message digest and public key. */
     verifyDigest(digest: Checksum256Type, publicKey: PublicKey) {
+        if (KeyType.isKeyId(publicKey.type)) {
+            return false
+        }
         digest = Checksum256.from(digest)
         const scheme = pq.schemeFor(this.type)
         if (scheme || pq.schemeFor(publicKey.type)) {
@@ -155,6 +158,7 @@ export class Signature implements ABISerializableObject {
 }
 
 function validateSignature(type: KeyType, data: Bytes) {
+    KeyType.signingType(type)
     const scheme = pq.schemeFor(type)
     if (scheme) {
         if (data.length !== scheme.publicKeySize + scheme.signatureSize) {
