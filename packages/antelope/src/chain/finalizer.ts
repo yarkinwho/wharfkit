@@ -3,6 +3,7 @@ import {Serializer} from '../serializer'
 
 import {Bytes, BytesType} from './bytes'
 import {Checksum256, Checksum256Type} from './checksum'
+import {finalizerProofBytes, finalizerPublicKey} from './finalizer-text'
 import {KeyType} from './key-type'
 import {Name, NameType} from './name'
 import {PrivateKey, PrivateKeyType} from './private-key'
@@ -48,10 +49,10 @@ export function getPQFinalizerFormat(publicKeys: readonly PublicKeyType[]): numb
     if (publicKeys.length === 0) {
         throw new Error('A policy requires at least one finalizer')
     }
-    const type = PublicKey.from(publicKeys[0]).type
+    const type = finalizerPublicKey(publicKeys[0]).type
     const {format} = proofParameters(type)
     for (let i = 1; i < publicKeys.length; i++) {
-        if (PublicKey.from(publicKeys[i]).type !== type) {
+        if (finalizerPublicKey(publicKeys[i]).type !== type) {
             throw new Error('Mixed finalizer algorithms are not supported')
         }
     }
@@ -99,9 +100,9 @@ export function verifyFinalizerProof(
     account: NameType
 ): boolean {
     try {
-        const key = PublicKey.from(publicKey)
+        const key = finalizerPublicKey(publicKey)
         const {scheme, domain} = proofParameters(key.type)
-        const signature = Bytes.from(proof)
+        const signature = finalizerProofBytes(key.type, proof)
         if (scheme.logN || signature.length !== scheme.signatureSize) {
             return false
         }
@@ -150,9 +151,9 @@ export function verifyFalconFinalizerProof(
     account: NameType
 ): boolean {
     try {
-        const key = PublicKey.from(publicKey)
+        const key = finalizerPublicKey(publicKey)
         const {scheme, message} = falconProofMessage(key, chainId, account)
-        const signature = Bytes.from(proof)
+        const signature = finalizerProofBytes(key.type, proof)
         if (signature.length !== scheme.signatureSize) {
             return false
         }

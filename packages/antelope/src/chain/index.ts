@@ -23,3 +23,10 @@ export * from './transaction'
 export * from './authority'
 export * from './block-id'
 export * from './finalizer'
+export {
+    decodeFinalizerProof,
+    decodeFinalizerPublicKey,
+    encodeFinalizerProof,
+    encodeFinalizerPublicKey,
+} from './finalizer-text'
+export * from './finalizer-actions'
